@@ -19,6 +19,5 @@ Rules:
 - Remove the files here once no run will be resumed from a tree older than
   the fix.
 
-| Hotfix | Engine patch that contains it |
-| --- | --- |
-| `002-profile-icon-font-size.patch` | `extra/facet/008-profile-label-and-icon.patch` (engine 6630dd69; trees built from 6edbc616, such as run 45079802132, lack it) |
+There are none at the moment. While there are, list each one here with the
+engine patch and engine commit that contain it, and the runs that lack it.
