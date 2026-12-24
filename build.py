@@ -166,6 +166,34 @@ def _preflight_sources():
     return sources
 
 
+def _generated_source_objects(ninja_exe, sources, known):
+    """
+    Returns {generated source: the objects compiled from it that chrome needs}
+
+    `source^` does not compile a generated file: ninja builds the first user
+    of it, which is the stamp of the action that writes it.
+    """
+    result = subprocess.run(
+        (ninja_exe, '-C', 'out\\Default', '-t', 'query', *sources),
+        check=True, stdout=subprocess.PIPE, universal_newlines=True)
+    objects = {}
+    current = None
+    in_outputs = False
+    for line in result.stdout.splitlines():
+        if not line.strip():
+            continue
+        if not line.startswith(' '):
+            current = objects.setdefault(line.strip().rstrip(':').replace('\\', '/'), [])
+            in_outputs = False
+        elif not line.startswith('    '):
+            in_outputs = line.strip() == 'outputs:'
+        elif in_outputs and current is not None:
+            output = line.strip().replace('\\', '/')
+            if output.endswith(('.obj', '.o')) and output in known and output not in current:
+                current.append(output)
+    return objects
+
+
 def _run_preflight(ninja_commandline, timeout):
     """
     Compiles the files changed by the FacetBrowser Engine patches before
@@ -186,17 +214,43 @@ def _run_preflight(ninja_commandline, timeout):
     except (OSError, subprocess.CalledProcessError) as exc:
         get_logger().warning('Skipping preflight, could not list build inputs: %s', exc)
         return
-    targets = [source + '^' for source in sources if source in known]
+    generated = [source for source in sources if source.startswith('gen/') and source in known]
+    objects = {}
+    if generated:
+        try:
+            objects = _generated_source_objects(ninja_commandline[0], generated, known)
+        except (OSError, subprocess.CalledProcessError) as exc:
+            get_logger().warning('Preflight: could not list the objects of generated files: %s', exc)
+    targets = []
     skipped = [source for source in sources if source not in known]
+    not_compiled = []
+    for source in sources:
+        if source in skipped:
+            continue
+        if source in generated:
+            if objects.get(source):
+                targets.extend(obj for obj in objects[source] if obj not in targets)
+            else:
+                # Still runs the generator, which checks the .idl
+                not_compiled.append(source)
+                targets.append(source + '^')
+        else:
+            targets.append(source + '^')
     get_logger().info('Preflight: compiling %d patched files first', len(targets))
     for source in skipped:
         get_logger().info('Preflight: not an input of chrome, skipped: %s', source)
+    for source in not_compiled:
+        get_logger().warning('Preflight: no object found, generated but NOT compiled: %s', source)
     if targets:
         commandline = list(ninja_commandline[:ninja_commandline.index('-C') + 2])
         commandline[1:1] = ['-k', '0']
         _run_build_process_timeout(*commandline, *targets, timeout=timeout)
     _PREFLIGHT_MARKER.write_text('\n'.join(targets), encoding=ENCODING)
-    get_logger().info('Preflight: all patched files compile')
+    if not_compiled:
+        get_logger().warning('Preflight: the patched files compile, except %d not checked',
+                             len(not_compiled))
+    else:
+        get_logger().info('Preflight: all patched files compile')
 
 
 def _make_tmp_paths():
