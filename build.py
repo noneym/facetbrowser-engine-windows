@@ -285,9 +285,6 @@ def main():
         else:
             # Clone sources
             subprocess.run([sys.executable, str(Path('ungoogled-chromium', 'utils', 'clone.py')), '-o', 'build\\src', '-p', 'win32' if args.x86 else 'win-arm64' if args.arm else 'win64'], check=True)
-            # Generate MINIBRANCH (the 'minibranch' DEPS hook, which clone.py does not run)
-            subprocess.run([sys.executable, str(source_tree / 'build' / 'util' / 'lastchange.py'),
-                            '--minibranch-out', str(source_tree / 'build' / 'util' / 'MINIBRANCH')], check=True)
 
         # Retrieve windows downloads
         get_logger().info('Downloading required files...')
@@ -469,7 +466,7 @@ def main():
     # Run ninja
     if args.ci:
         # The preflight shares the stage's time budget with the build itself
-        deadline = time.monotonic() + 3.5*60*60
+        deadline = time.monotonic() + 4.5*60*60
         _run_preflight(ninja_commandline, deadline - time.monotonic())
         if os.environ.get('FACET_PREFLIGHT_ONLY') == 'true':
             get_logger().info('Preflight only: stopping before the full build')
